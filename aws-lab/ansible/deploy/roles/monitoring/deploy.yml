@@ -1,0 +1,86 @@
+---
+- name: Deploy Monitoring Stack (Prometheus + Grafana + Graylog)
+  hosts: master
+  become_user: ubuntu
+  vars:
+    monitoring_namespace: monitoring
+    # Este playbook está em ansible/deploy/roles/monitoring/deploy.yml
+    # shared-resources/ está na raiz do repositório (irmão de aws-lab/)
+    platform_src_dir: "{{ playbook_dir }}/../../../files/platform"
+    remote_platform_dir: /tmp/platform-manifests
+
+  tasks:
+    - name: Install Helm
+      shell: |
+        curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3
+        chmod 700 get_helm.sh
+        ./get_helm.sh
+        rm get_helm.sh
+      args:
+        creates: /usr/local/bin/helm
+
+    - name: Create monitoring namespace
+      shell: kubectl create namespace {{ monitoring_namespace }} --dry-run=client -o yaml | kubectl apply -f -
+
+    - name: Verify Helm installation
+      shell: helm version --short
+
+    - name: Add Prometheus Helm repo
+      shell: |
+        helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+        helm repo update
+
+    - name: Install Prometheus Stack
+      shell: |
+        helm upgrade --install prometheus prometheus-community/kube-prometheus-stack \
+          --namespace {{ monitoring_namespace }} \
+          --set prometheus.service.type=NodePort \
+          --set prometheus.service.nodePort=30900 \
+          --set grafana.service.type=NodePort \
+          --set grafana.service.nodePort=30300 \
+          --set grafana.adminPassword=admin123
+
+    - name: Ensure remote platform directory exists (for logging)
+      become: true
+      ansible.builtin.file:
+        path: "{{ remote_platform_dir }}"
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: "0755"
+
+    - name: Copy logging manifests (MongoDB + OpenSearch + Graylog)
+      become: true
+      ansible.builtin.copy:
+        src: "{{ platform_src_dir }}/"
+        dest: "{{ remote_platform_dir }}/"
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+        directory_mode: "0755"
+
+    - name: Apply logging stack (Graylog + dependências)
+      shell: |
+        set -euo pipefail
+        kubectl apply -f {{ remote_platform_dir }}/logging/namespace.yaml
+        kubectl apply -f {{ remote_platform_dir }}/logging/mongodb.yaml
+        kubectl apply -f {{ remote_platform_dir }}/logging/opensearch.yaml
+        kubectl apply -f {{ remote_platform_dir }}/logging/graylog.yaml
+
+    - name: Wait for monitoring pods
+      shell: kubectl wait --for=condition=ready pod -l app.kubernetes.io/name=prometheus -n {{ monitoring_namespace }} --timeout=300s
+
+    - name: Wait for Graylog
+      shell: kubectl wait --for=condition=Available deployment/graylog -n logging --timeout=600s
+
+    - name: Display monitoring info
+      debug:
+        msg: |
+          Monitoring Stack Deployed!
+
+          Prometheus: https://prometheus.lab.example.com (via ALB)
+          Grafana: https://grafana.lab.example.com (via ALB)
+          Grafana Login: admin / admin123
+
+          Graylog: https://graylog.lab.example.com (via ALB)
+          Formulário DevOps: https://app.lab.example.com (via ALB)

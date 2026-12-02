@@ -1,0 +1,47 @@
+---
+- name: Deploy platform workloads (Formulário DevOps)
+  hosts: master
+  become: true
+  vars:
+    platform_src_dir: "{{ playbook_dir }}/../../../files/platform"
+    remote_platform_dir: /tmp/platform-manifests
+
+  tasks:
+    - name: Ensure remote directory exists
+      ansible.builtin.file:
+        path: "{{ remote_platform_dir }}"
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: "0755"
+
+    - name: Copiar manifests da plataforma
+      ansible.builtin.copy:
+        src: "{{ platform_src_dir }}/"
+        dest: "{{ remote_platform_dir }}/"
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+        directory_mode: "0755"
+
+    - name: Aplicar aplicação de formulário
+      become_user: ubuntu
+      ansible.builtin.shell: |
+        set -euo pipefail
+        kubectl apply -f {{ remote_platform_dir }}/form-app/namespace.yaml
+        kubectl apply -f {{ remote_platform_dir }}/form-app/secret.yaml
+        kubectl apply -f {{ remote_platform_dir }}/form-app/configmap.yaml
+        kubectl apply -f {{ remote_platform_dir }}/form-app/deployment.yaml
+        kubectl apply -f {{ remote_platform_dir }}/form-app/service.yaml
+      args:
+        executable: /bin/bash
+
+    - name: Aguardar pods essenciais do formulário
+      become_user: ubuntu
+      ansible.builtin.shell: |
+        set -euo pipefail
+        kubectl wait --for=condition=Available deployment/lab-app -n lab-app --timeout=300s
+        kubectl wait --for=condition=Available deployment/lab-app-backend -n lab-app --timeout=300s
+        kubectl wait --for=condition=Available deployment/postgres -n lab-app --timeout=300s
+      args:
+        executable: /bin/bash

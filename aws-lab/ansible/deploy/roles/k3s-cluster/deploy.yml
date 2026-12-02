@@ -1,0 +1,148 @@
+---
+# APRENDIZADO: Playbook Ansible para setup automatizado do cluster K3s
+# Ansible executa tarefas em ordem, com idempotência (pode executar múltiplas vezes)
+
+- name: Install K3s Master Node
+  hosts: master  # CONCEITO: Executa apenas nos hosts do grupo 'master'
+  become: true   # SEGURANÇA: Executa com privilégios sudo
+  vars:
+    k3s_version: "v1.28.5+k3s1"  # VERSIONAMENTO: Fixa versão para consistência
+
+  tasks:
+    # CONCEITO: K3s é Kubernetes simplificado - instala em uma linha
+    # vs K8s tradicional que precisa kubeadm, kubelet, kubectl separadamente
+    - name: Install K3s on master node
+      shell: |
+        curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION={{ k3s_version }} sh -s - server \
+          --cluster-init \                    # CLUSTER: Inicializa cluster multi-master
+          --write-kubeconfig-mode 644 \      # ACESSO: Permite leitura do kubeconfig
+          --disable traefik \                # LAB: Desabilita ingress padrão (usaremos nginx)
+          --node-external-ip {{ ansible_default_ipv4.address }}  # REDE: IP externo para acesso
+      args:
+        creates: /usr/local/bin/k3s  # IDEMPOTÊNCIA: Só executa se k3s não existir
+
+    - name: Wait for K3s to be ready
+      wait_for:
+        port: 6443
+        host: "{{ ansible_default_ipv4.address }}"
+        delay: 30
+        timeout: 300
+
+    - name: Get K3s token
+      slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: k3s_token
+
+    - name: Set facts for workers
+      set_fact:
+        k3s_master_ip: "{{ ansible_default_ipv4.address }}"
+        k3s_token: "{{ k3s_token.content | b64decode | trim }}"
+
+- name: Install K3s Worker Nodes
+  hosts: workers
+  become: true
+  vars:
+    k3s_version: "v1.28.5+k3s1"
+
+  tasks:
+    - name: Install K3s on worker nodes
+      shell: |
+        curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION={{ k3s_version }} K3S_URL=https://{{ hostvars[groups['master'][0]]['k3s_master_ip'] }}:6443 K3S_TOKEN={{ hostvars[groups['master'][0]]['k3s_token'] }} sh -
+      args:
+        creates: /usr/local/bin/k3s
+
+    - name: Wait for worker to join
+      wait_for:
+        timeout: 60
+
+- name: Configure kubectl access
+  hosts: master
+  become: true
+  tasks:
+    - name: Create .kube directory
+      file:
+        path: /home/ubuntu/.kube
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: '0755'
+
+    - name: Copy kubeconfig for ubuntu user
+      copy:
+        src: /etc/rancher/k3s/k3s.yaml
+        dest: /home/ubuntu/.kube/config
+        remote_src: true
+        owner: ubuntu
+        group: ubuntu
+        mode: '0600'
+
+    - name: Update kubeconfig server address
+      replace:
+        path: /home/ubuntu/.kube/config
+        regexp: 'https://127.0.0.1:6443'
+        replace: 'https://{{ ansible_default_ipv4.address }}:6443'
+
+    - name: Install NGINX Ingress Controller
+      shell: |
+        kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.8.2/deploy/static/provider/cloud/deploy.yaml
+      become_user: ubuntu
+
+    - name: Show cluster status
+      shell: kubectl get nodes -o wide
+      become_user: ubuntu
+      register: cluster_status
+
+    - name: Create kubeconfig archive
+      shell: tar -czf /tmp/kube.tar.gz -C /home/ubuntu .kube
+      become_user: ubuntu
+
+    - name: Fetch kubeconfig from master
+      fetch:
+        src: /tmp/kube.tar.gz
+        dest: /tmp/kube.tar.gz
+        flat: yes
+
+    - name: Display cluster info
+      debug:
+        msg: |
+          K3s Cluster Ready!
+          Master IP: {{ ansible_default_ipv4.address }}
+
+          Cluster Status:
+          {{ cluster_status.stdout }}
+
+          Access: ssh ubuntu@{{ ansible_default_ipv4.address }}
+          Then: kubectl get nodes
+
+- name: Distribute kubectl access to workers
+  hosts: workers
+  become: true
+  tasks:
+    - name: Copy kubeconfig archive to workers
+      copy:
+        src: /tmp/kube.tar.gz
+        dest: /tmp/kube.tar.gz
+
+    - name: Extract kubeconfig on workers
+      shell: tar -xzf /tmp/kube.tar.gz -C /home/ubuntu
+
+    - name: Set proper ownership
+      file:
+        path: /home/ubuntu/.kube
+        owner: ubuntu
+        group: ubuntu
+        recurse: yes
+
+    - name: Clean up temporary files
+      file:
+        path: /tmp/kube.tar.gz
+        state: absent
+
+- name: Final cleanup
+  hosts: master
+  become: true
+  tasks:
+    - name: Remove temporary kubeconfig archive
+      file:
+        path: /tmp/kube.tar.gz
+        state: absent

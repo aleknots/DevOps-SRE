@@ -1,0 +1,313 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab-app-assets
+  namespace: lab-app
+data:
+  index.html: |
+    <!DOCTYPE html>
+    <html lang="pt-br">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <link rel="stylesheet" href="formulario.css">
+      <title>Cadastro Vaga (DevOps)</title>
+    </head>
+    <body>
+      <header>
+        <h1 id="titulo">Cadastro Vaga (DevOps)</h1>
+        <p id="subtitulo">Complete suas informações</p>
+      </header>
+      <nav style="text-align:center;margin-bottom:1rem;">
+        <a href="/submissions.html">Ver submissões</a>
+      </nav>
+      <main>
+        <form method="POST" action="/api/submit">
+          <fieldset class="grupo">
+            <div class="campo">
+              <label for="nome"><strong>Nome</strong></label>
+              <input type="text" name="nome" id="nome" required>
+            </div>
+            <div class="campo">
+              <label for="sobrenome"><strong>Sobrenome</strong></label>
+              <input type="text" name="sobrenome" id="sobrenome" required>
+            </div>
+          </fieldset>
+          <div class="campo">
+            <label for="email"><strong>Email</strong></label>
+            <input type="email" name="email" id="email" required>
+          </div>
+          <div class="campo">
+            <label><strong>Com qual nuvem você trabalha?</strong></label>
+            <div class="radio-group">
+              <label for="aws"><input type="radio" id="aws" name="devweb" value="Aws" checked>Aws</label>
+              <label for="azure"><input type="radio" id="azure" name="devweb" value="Azure">Azure</label>
+              <label for="google-cloud"><input type="radio" id="google-cloud" name="devweb" value="Google Cloud">Google Cloud</label>
+            </div>
+          </div>
+          <div class="campo">
+            <label for="senioridade"><strong>Senioridade</strong></label>
+            <select id="senioridade" name="senioridade" required>
+              <option selected disabled value="">Selecione</option>
+              <option value="junior">Júnior</option>
+              <option value="pleno">Pleno</option>
+              <option value="senior">Sênior</option>
+            </select>
+          </div>
+          <fieldset class="grupo">
+            <div id="check-group">
+              <label><strong>Selecione as tecnologias que utiliza:</strong></label>
+              <div class="checkboxes">
+                <label for="ansible"><input type="checkbox" id="ansible" name="tecnologias" value="Ansible">Ansible</label>
+                <label for="docker"><input type="checkbox" id="docker" name="tecnologias" value="Docker">Docker</label>
+                <label for="jenkins"><input type="checkbox" id="jenkins" name="tecnologias" value="Jenkins">Jenkins</label>
+                <label for="kubernetes"><input type="checkbox" id="kubernetes" name="tecnologias" value="Kubernetes">Kubernetes</label>
+                <label for="prometheus"><input type="checkbox" id="prometheus" name="tecnologias" value="Prometheus">Prometheus</label>
+                <label for="python"><input type="checkbox" id="python" name="tecnologias" value="Python">Python</label>
+                <label for="puppet"><input type="checkbox" id="puppet" name="tecnologias" value="Puppet">Puppet</label>
+                <label for="terraform"><input type="checkbox" id="terraform" name="tecnologias" value="Terraform">Terraform</label>
+              </div>
+            </div>
+          </fieldset>
+          <div class="campo">
+            <label for="experiencia"><strong>Conte um pouco mais da sua experiência:</strong></label>
+            <textarea rows="6" id="experiencia" name="experiencia"></textarea>
+          </div>
+          <button class="botao" type="submit">Concluído</button>
+        </form>
+      </main>
+      <footer>
+        <p>&copy; 2025 Cadastro Vaga. Todos os direitos reservados.</p>
+      </footer>
+      <script src="/script.js"></script>
+    </body>
+    </html>
+  submissions.html: |
+    <!DOCTYPE html>
+    <html lang="pt-br">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <link rel="stylesheet" href="formulario.css">
+      <title>Submissões - DevOps Lab</title>
+      <style>
+        table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; }
+        th, td { border: 1px solid #ddd; padding: 8px; font-size: 0.95rem; }
+        th { background: #f5f5f5; text-align: left; }
+        .toolbar { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+        .toolbar input { padding: .4rem .6rem; }
+        .pager { margin-top: .5rem; display:flex; gap:.5rem; align-items:center; }
+        button { padding: .35rem .6rem; cursor: pointer; }
+        select { padding: .35rem .6rem; }
+      </style>
+    </head>
+    <body>
+      <header style="text-align:center;">
+        <h1>Submissões Recebidas</h1>
+        <p><a href="/">Voltar ao formulário</a></p>
+      </header>
+      <main>
+        <div class="toolbar">
+          <button id="reload">Recarregar</button>
+          <label>Filtro: <input id="q" type="search" placeholder="nome, email, nuvem, tecnologia"></label>
+          <label>Por página:
+            <select id="pageSize">
+              <option>10</option>
+              <option selected>20</option>
+              <option>50</option>
+            </select>
+          </label>
+        </div>
+        <div style="overflow:auto;">
+          <table id="tbl">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Nome</th>
+                <th>Sobrenome</th>
+                <th>Email</th>
+                <th>Nuvem</th>
+                <th>Senioridade</th>
+                <th>Tecnologias</th>
+                <th>Data</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <button id="prev">Anterior</button>
+          <span id="info"></span>
+          <button id="next">Próxima</button>
+        </div>
+      </main>
+      <script>
+        let all = [], page = 1, pageSize = 20, query = '';
+        const el = (id) => document.getElementById(id);
+        const contains = (v, q) => (v||'').toString().toLowerCase().includes(q);
+        function apply() {
+          const q = query.toLowerCase();
+          const filtered = all.filter(r =>
+            contains(r.nome, q) || contains(r.sobrenome, q) || contains(r.email, q) ||
+            contains(r.nuvem, q) || contains((r.tecnologias||[]).join(','), q)
+          );
+          const total = filtered.length;
+          const pages = Math.max(1, Math.ceil(total / pageSize));
+          if (page > pages) page = pages;
+          const start = (page-1) * pageSize;
+          const rows = filtered.slice(start, start + pageSize);
+          const tbody = document.querySelector('#tbl tbody');
+          tbody.innerHTML = '';
+          rows.forEach(row => {
+            const tr = document.createElement('tr');
+            const t = (v) => `<td>${Array.isArray(v) ? v.join(', ') : (v ?? '')}</td>`;
+            tr.innerHTML = `${t(row.id)}${t(row.nome)}${t(row.sobrenome)}${t(row.email)}${t(row.nuvem)}${t(row.senioridade)}${t(row.tecnologias)}${t(row.created_at)}`;
+            tbody.appendChild(tr);
+          });
+          el('info').textContent = `Página ${page}/${pages} — ${total} registros`;
+        }
+        async function load() {
+          try {
+            const r = await fetch('/api/submissions');
+            all = await r.json();
+            page = 1; apply();
+          } catch (e) { alert('Falha ao carregar submissões'); console.error(e); }
+        }
+        el('reload').addEventListener('click', load);
+        el('prev').addEventListener('click', () => { if (page>1) { page--; apply(); }});
+        el('next').addEventListener('click', () => { page++; apply(); });
+        el('pageSize').addEventListener('change', (e) => { pageSize = parseInt(e.target.value,10)||20; page=1; apply(); });
+        el('q').addEventListener('input', (e) => { query = e.target.value; page=1; apply(); });
+        load();
+      </script>
+    </body>
+    </html>
+  formulario.css: |
+    /* Variáveis CSS para cores */
+    :root {
+        --cor-primaria: #59429d;
+        --cor-secundaria: #380B61;
+        --cor-fundo: #F0F8FF;
+        --cor-botao: #59429d;
+        --cor-hover-botao: #CCBBFF;
+    }
+    /* Estilos globais */
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background-color: var(--cor-fundo); font-family: sans-serif; color: var(--cor-primaria); line-height: 1.6; padding: 2% 1rem; }
+    header { text-align: center; margin-bottom: 2rem; }
+    #titulo, #subtitulo { color: var(--cor-secundaria); }
+    main { max-width: 600px; margin: 0 auto; background-color: #fff; padding: 2rem; border-radius: 8px; box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1); }
+    form { display: flex; flex-direction: column; gap: 1.5rem; }
+    .grupo { display: flex; gap: 1rem; flex-wrap: wrap; }
+    .campo { flex: 1 1 100%; display: flex; flex-direction: column; }
+    .campo label { margin-bottom: 0.5rem; font-weight: bold; display: block; }
+    .campo input, .campo select, .campo textarea { padding: 0.7em; border: 1px solid #ccc; border-radius: 5px; font-size: 1em; }
+    .campo input:focus, .campo select:focus, .campo textarea:focus { outline: none; border-color: var(--cor-primaria); box-shadow: 0 0 5px rgba(89, 66, 157, 0.5); }
+    .radio-group, .checkboxes { display: flex; flex-wrap: wrap; gap: 1rem; }
+    .botao { font-size: 1.2em; font-weight: bold; color: #fff; background: var(--cor-botao); border: none; padding: 0.8em 1.5em; border-radius: 5px; cursor: pointer; transition: background 0.3s ease; align-self: flex-start; }
+    .botao:hover { background: var(--cor-hover-botao); color: var(--cor-primaria); }
+    footer { text-align: center; margin-top: 2rem; }
+  script.js: |
+    document.addEventListener('DOMContentLoaded', () => {
+      const form = document.querySelector('form');
+      if (!form) return;
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        try {
+          const formData = new FormData(form);
+          const resp = await fetch('/api/submit', { method: 'POST', body: formData });
+          if (resp.ok) { alert('Cadastro enviado com sucesso. Obrigado!'); form.reset(); }
+          else { const txt = await resp.text(); alert('Falha ao enviar cadastro. Detalhes: ' + txt); }
+        } catch (err) { alert('Erro de rede ao enviar cadastro.'); console.error(err); }
+      });
+    });
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab-app-backend
+  namespace: lab-app
+data:
+  main.py: |
+    import os
+    from fastapi import FastAPI, Form, Request
+    from fastapi.responses import HTMLResponse
+    import psycopg
+    DB_HOST = os.getenv("DB_HOST", "postgres.lab-app.svc.cluster.local")
+    DB_NAME = os.getenv("DB_NAME", "formdb")
+    DB_USER = os.getenv("DB_USER", "formuser")
+    DB_PASSWORD = os.getenv("DB_PASSWORD", "labpass")
+    app = FastAPI()
+    def get_conn():
+        return psycopg.connect(host=DB_HOST, dbname=DB_NAME, user=DB_USER, password=DB_PASSWORD, autocommit=True)
+    @app.on_event("startup")
+    def startup():
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS submissions (
+                      id SERIAL PRIMARY KEY,
+                      nome TEXT NOT NULL,
+                      sobrenome TEXT NOT NULL,
+                      email TEXT NOT NULL,
+                      nuvem TEXT,
+                      senioridade TEXT,
+                      tecnologias TEXT[],
+                      experiencia TEXT,
+                      created_at TIMESTAMPTZ DEFAULT now()
+                    );
+                    """
+                )
+    @app.get("/healthz")
+    def healthz():
+        return {"status": "ok"}
+    @app.post("/api/submit", response_class=HTMLResponse)
+    async def submit(request: Request,
+        nome: str = Form(...), sobrenome: str = Form(...), email: str = Form(...),
+        devweb: str = Form(None), senioridade: str = Form(None), tecnologias: list[str] | None = Form(None), experiencia: str = Form("")):
+        techs = tecnologias or []
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO submissions (nome, sobrenome, email, nuvem, senioridade, tecnologias, experiencia) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                    (nome, sobrenome, email, devweb, senioridade, techs, experiencia),
+                )
+        return HTMLResponse("""<html><body style='font-family: sans-serif'><h2>Obrigado!</h2><p>Seu cadastro foi recebido.</p><a href='/'>Voltar</a></body></html>""", status_code=200)
+    @app.get("/api/submissions")
+    def list_submissions():
+        with get_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT id, nome, sobrenome, email, nuvem, senioridade, tecnologias, created_at FROM submissions ORDER BY id DESC LIMIT 50")
+                rows = cur.fetchall()
+        out = []
+        for r in rows:
+            out.append({"id": r[0], "nome": r[1], "sobrenome": r[2], "email": r[3], "nuvem": r[4], "senioridade": r[5], "tecnologias": r[6], "created_at": r[7].isoformat() if r[7] else None})
+        return out
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab-app-nginx-conf
+  namespace: lab-app
+data:
+  default.conf: |
+    server {
+      listen 80;
+      server_name _;
+      location /api/ {
+        proxy_pass http://lab-app-backend.lab-app.svc.cluster.local:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+      }
+      location / {
+        root /usr/share/nginx/html;
+        index index.html;
+        try_files $uri /index.html;
+      }
+    }
+

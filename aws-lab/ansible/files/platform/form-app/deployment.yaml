@@ -1,0 +1,144 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-app
+  namespace: lab-app
+  labels:
+    app.kubernetes.io/name: lab-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lab-app
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lab-app
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.25-alpine
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: web-content
+              mountPath: /usr/share/nginx/html
+            - name: nginx-conf
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+      volumes:
+        - name: web-content
+          configMap:
+            name: lab-app-assets
+        - name: nginx-conf
+          configMap:
+            name: lab-app-nginx-conf
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lab-app-backend
+  namespace: lab-app
+  labels:
+    app.kubernetes.io/name: lab-app-backend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lab-app-backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lab-app-backend
+    spec:
+      containers:
+        - name: backend
+          image: python:3.11-slim
+          command: ["/bin/sh","-c"]
+          args:
+            - cd /app && pip install --no-cache-dir fastapi "uvicorn[standard]" "psycopg[binary]" python-multipart && uvicorn main:app --host 0.0.0.0 --port 8000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          env:
+            - name: DB_HOST
+              value: postgres.lab-app.svc.cluster.local
+            - name: DB_NAME
+              value: formdb
+            - name: DB_USER
+              value: formuser
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: POSTGRES_PASSWORD
+          ports:
+            - containerPort: 8000
+          volumeMounts:
+            - name: backend-code
+              mountPath: /app
+      volumes:
+        - name: backend-code
+          configMap:
+            name: lab-app-backend
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: lab-app
+  labels:
+    app.kubernetes.io/name: postgres
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:15-alpine
+          env:
+            - name: POSTGRES_DB
+              value: formdb
+            - name: POSTGRES_USER
+              value: formuser
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: POSTGRES_PASSWORD
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            tcpSocket:
+              port: 5432
+            initialDelaySeconds: 10
+            periodSeconds: 10
+      volumes:
+        - name: pgdata
+          persistentVolumeClaim:
+            claimName: postgres-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  namespace: lab-app
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+

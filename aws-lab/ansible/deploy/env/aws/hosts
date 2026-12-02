@@ -1,0 +1,10 @@
+[master]
+k8s-master
+
+[workers]
+k8s-1
+k8s-2
+
+[all:children]
+master
+workers

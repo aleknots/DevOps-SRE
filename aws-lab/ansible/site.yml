@@ -1,0 +1,16 @@
+---
+# Playbook principal para configurar infraestrutura K3s
+- name: Configurar aplicações básicas Linux
+  import_playbook: deploy/roles/apps-linux/deploy.yaml
+
+- name: Instalar Docker e kubectl
+  import_playbook: deploy/roles/docker-tools/deploy.yml
+
+- name: Configurar cluster K3s
+  import_playbook: deploy/roles/k3s-cluster/deploy.yml
+
+- name: Configurar Monitoramento com Prometheus e Grafana
+  import_playbook: deploy/roles/monitoring/deploy.yml
+
+- name: Deploy workloads de plataforma
+  import_playbook: deploy/roles/platform/deploy.yml
