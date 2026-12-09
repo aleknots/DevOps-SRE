@@ -1,6 +1,6 @@
 # 🚀 Lab DevOps/SRE - Ferramentas de Mercado
 
-> Status: Roadmap conceitual — não implementado integralmente neste repositório. Para execução prática, siga o `aws-lab/README.md`.
+> Status: Roadmap conceitual: não implementado integralmente neste repositório. Para execução prática, siga o `aws-lab/README.md`.
 
 > Nota: Este documento descreve uma visão conceitual de um lab amplo (CI/CD, GitOps, observabilidade, logging, etc.). Para o passo‑a‑passo real de deploy deste repositório, utilize:
 > - `aws-lab/README.md` (AWS)

@@ -164,7 +164,7 @@ data:
             tr.innerHTML = `${t(row.id)}${t(row.nome)}${t(row.sobrenome)}${t(row.email)}${t(row.nuvem)}${t(row.senioridade)}${t(row.tecnologias)}${t(row.created_at)}`;
             tbody.appendChild(tr);
           });
-          el('info').textContent = `Página ${page}/${pages} — ${total} registros`;
+          el('info').textContent = `Página ${page}/${pages}, ${total} registros`;
         }
         async function load() {
           try {
